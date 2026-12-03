@@ -86,6 +86,3 @@ def load_inputs():
     #return the schema and data as a tuple
     return schema, records
 
-if __name__ == "__main__":
-    schema, records = load_inputs()
-    print(f"Loaded {len(records)} records from {schema['dataset']}")

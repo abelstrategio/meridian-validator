@@ -29,7 +29,7 @@ def load_manager_ids():
     manager_ids = set()
     with path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
-        column = "relationship_manager_id"
+        column = "rm_id"
 
         if not reader.fieldnames or column not in reader.fieldnames:
             raise ValueError(f"{path} must contain a {column} column")
@@ -151,7 +151,8 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
     review_date = dates.get("kyc_review_date")
 
     #check that registration date is not after the snapshot date
-    if registration_date > as_of_date:
+    #if its none, then it would be caught as a malformed row anyway, so we only check if its not none.
+    if registration_date is not None and registration_date > as_of_date:
         errors.append({
             "field": "registration_date",
             "message": "Must not be after the snapshot date",
@@ -207,16 +208,17 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
             "field": "risk_profile",
             "message": "Margin accounts require Moderate or Aggressive risk"})
 
-    manager_id = record.get("relationship_manager_id", "")
+    #check relationship manager ID against the loaded manager IDs
+    manager_id = record.get("rm_id", "")
     if manager_id:
         if manager_ids is None:
             errors.append({
-                "field": "relationship_manager_id",
+                "field": "rm_id",
                 "message": "Cannot check ID: relationship managers file is missing"})
             
         elif manager_id not in manager_ids:
             errors.append({
-                "field": "relationship_manager_id",
+                "field": "rm_id",
                 "message": f"Unknown relationship-manager ID: {manager_id}"})
 
     return errors

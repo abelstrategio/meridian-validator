@@ -67,6 +67,7 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
         #if the field is conditionally required based on other fields, check those conditions
         if name == "date_of_birth":
             required = record.get("client_type") == "Individual"
+        #required unless its pending, in which case it can be empty
         elif name == "kyc_review_date":
             required = record.get("kyc_status") != "Pending"
 
@@ -192,33 +193,35 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
 
 
     #check account type and client type combinations
-    if (
-        record.get("account_type") == "Retirement"
-        and record.get("client_type") != "Individual"
-    ):
+    if (record.get("account_type") == "Retirement"
+        and record.get("client_type") != "Individual"):
+
         errors.append({
             "field": "account_type",
             "message": "Retirement accounts are only for Individual clients"})
 
-    if (
-        record.get("account_type") == "Margin"
-        and record.get("risk_profile") not in {"Moderate", "Aggressive"}
-    ):
+    #if the account type is Margin and the risk profile is not Moderate or Aggressive
+    if (record.get("account_type") == "Margin"
+        and record.get("risk_profile") not in {"Moderate", "Aggressive"}):
+
         errors.append({
             "field": "risk_profile",
             "message": "Margin accounts require Moderate or Aggressive risk"})
 
     #check relationship manager ID against the loaded manager IDs
-    manager_id = record.get("rm_id", "")
+    #wrote rm_id instead of relationship_manager_id here before so i had to change it
+    manager_id = record.get("relationship_manager_id", "")
+    
+    #if the manager ID is provided, check if it exists in the loaded manager IDs
     if manager_id:
         if manager_ids is None:
             errors.append({
-                "field": "rm_id",
+                "field": "relationship_manager_id",
                 "message": "Cannot check ID: relationship managers file is missing"})
             
         elif manager_id not in manager_ids:
             errors.append({
-                "field": "rm_id",
+                "field": "relationship_manager_id",
                 "message": f"Unknown relationship-manager ID: {manager_id}"})
 
     return errors

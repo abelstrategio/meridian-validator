@@ -1,11 +1,11 @@
 import csv
-import json
 import logging
+import json
 import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from loader import DATA_DIR, load_inputs
+from .loader import DATA_DIR, load_inputs
 
 LOGGER = logging.getLogger(__name__)
 REPORT_PATH = DATA_DIR / "validation_errors.json"
@@ -30,7 +30,7 @@ def load_manager_ids():
     with path.open(encoding="utf-8-sig", newline="") as file:
         reader = csv.DictReader(file)
         column = "rm_id"
-
+        #check if the required column exists in the csv
         if not reader.fieldnames or column not in reader.fieldnames:
             raise ValueError(f"{path} must contain a {column} column")
 
@@ -87,15 +87,13 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
         if name == "client_name" and value != value.strip():
             errors.append({
                 "field": name,
-                "message": "Must not have leading or trailing spaces",
-            })
+                "message": "Must not have leading or trailing spaces"})
 
     # Validate enum fields against their allowed values
         if field["type"] == "enum" and value not in field["allowed_values"]:
             errors.append({
                 "field": name,
-                "message": f"Must be one of {field['allowed_values']}",
-            })
+                "message": f"Must be one of {field['allowed_values']}"})
 
     # Validate date and decimal fields with specific rules
         if field["type"] == "date":
@@ -103,8 +101,8 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
             if parsed is None:
                 errors.append({
                     "field": name,
-                    "message": "Must be a valid YYYY-MM-DD date",
-                })
+                    "message": "Must be a valid YYYY-MM-DD date"})
+                
             else:
                 dates[name] = parsed
 
@@ -113,36 +111,36 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
             if not re.fullmatch(r"\d+\.\d{2}", value):
                 errors.append({
                     "field": name,
-                    "message": "Must have two decimal places, e.g. 0.00",
-                })
+                    "message": "Must have two decimal places, e.g. 0.00"})
+
             else:
                 amount = Decimal(value)
                 if amount < field.get("minimum", 0):
                     errors.append({
                         "field": name,
-                        "message": f"Must be at least {field.get('minimum', 0)}",
-                    })
+                        "message": f"Must be at least {field.get('minimum', 0)}"})
+
+                #if the account status is Pending, the amount must be 0.00
                 if record.get("account_status") == "Pending" and amount != Decimal("0.00"):
                     errors.append({
                         "field": name,
-                        "message": "Must be 0.00 for Pending accounts",
-                    })
+                        "message": "Must be 0.00 for Pending accounts"})
 
     #if date of birth is provided for non-Individual clients, it should be empty
     if record.get("client_type") != "Individual" and record.get("date_of_birth", "").strip():
         errors.append({
             "field": "date_of_birth",
-            "message": "Must be empty for non-Individual clients",
-        })
+            "message": "Must be empty for non-Individual clients"})
 
     #check business rules that depend on multiple fields and external data
     client_id = record.get(schema["primary_key"], "")
     if client_id:
+        
+        #if exists in the set that means its seen as a duplicate
         if client_id in seen_client_ids:
             errors.append({
                 "field": "client_id",
-                "message": f"Duplicate client ID: {client_id}",
-            })
+                "message": f"Duplicate client ID: {client_id}"})
         else:
             seen_client_ids.add(client_id)
 
@@ -156,21 +154,23 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
     if registration_date is not None and registration_date > as_of_date:
         errors.append({
             "field": "registration_date",
-            "message": "Must not be after the snapshot date",
-        })
+            "message": "Must not be after the snapshot date"})
 
     #check age for Individual clients
     if registration_date and birth_date and record.get("client_type") == "Individual":
+
+        #get the age of the client at the time of registration
         age = registration_date.year - birth_date.year
+
+        #adjust the age if the birthday hasn't occurred yet in the registration year
         if (registration_date.month, registration_date.day) < (
-            birth_date.month, birth_date.day
-        ):
+            birth_date.month, birth_date.day):
             age -= 1
+
         if age < 18:
             errors.append({
                 "field": "date_of_birth",
-                "message": "Individual clients must be at least 18 on registration date",
-            })
+                "message": "Individual clients must be at least 18 on registration date"})
 
     #check KYC review dates
     if record.get("kyc_status") == "Verified" and review_date:
@@ -178,14 +178,17 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
         if not 0 <= days_since_review <= 1095:
             errors.append({
                 "field": "kyc_review_date",
-                "message": "Verified KYC review must be within 1095 days of the snapshot date",
-            })
+                "message": "Verified KYC review must be within 1095 days of the snapshot date"})
 
     #check business rules that depend on specific field values and external data
     for rule in schema.get("business_rules", []):
+
+        #check if the record's region and country match the allowed combinations in the business rules
         region_countries = rule.get("region_countries", {})
         region = record.get("region")
         country = record.get("country")
+
+        #if the region is specified in the business rules and the country does not belong to that region
         if region in region_countries and country not in region_countries[region]:
             errors.append({
                 "field": "country",
@@ -214,20 +217,24 @@ def validate_record(record, schema, as_of_date, seen_client_ids, manager_ids):
     
     #if the manager ID is provided, check if it exists in the loaded manager IDs
     if manager_id:
+        #if the list doesnt exist.
         if manager_ids is None:
             errors.append({
                 "field": "relationship_manager_id",
                 "message": "Cannot check ID: relationship managers file is missing"})
-            
+
+        #passed in unknown id
         elif manager_id not in manager_ids:
             errors.append({
                 "field": "relationship_manager_id",
                 "message": f"Unknown relationship-manager ID: {manager_id}"})
 
+    #return the list of errors found in the row
     return errors
 
 """
 Validates all records against the schema and business rules.
+Iterate through each record and call validate_record to collect any validation errors on each line
 """
 def validate_records(schema, records):
     as_of_date = parse_date(schema.get("as_of_date", ""))
@@ -240,8 +247,8 @@ def validate_records(schema, records):
 
     for record_number, record in enumerate(records, start=1):
         record_errors = validate_record(
-            record, schema, as_of_date, seen_client_ids, manager_ids
-        )
+            record, schema, as_of_date, seen_client_ids, manager_ids)
+        
         for error in record_errors:
             error["record_number"] = record_number
             all_errors.append(error)
